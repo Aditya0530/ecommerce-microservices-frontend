@@ -8,6 +8,7 @@ function Register() {
 
   function saveData(data) {
     axios.post('http://localhost:9294/user/save_User', data)
+
       .then(() => {
         reset();
       });
