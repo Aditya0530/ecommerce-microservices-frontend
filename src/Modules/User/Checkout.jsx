@@ -1,32 +1,9 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
 
 function Checkout() {
-
     const navigate = useNavigate();
-
-    // ==============================
-    // GET LOGGED-IN USER
-    // ==============================
-
-    const storedUser = localStorage.getItem("user");
-
-    // ==============================
-    // GET BUY NOW PRODUCT
-    // ==============================
-
-    const storedProduct = localStorage.getItem("buyNowProduct");
-
-    const user = storedUser
-        ? JSON.parse(storedUser)
-        : null;
-
-    const product = storedProduct
-        ? JSON.parse(storedProduct)
-        : null;
-
-    const userId = user?.userId;
 
     // ==============================
     // STATE
@@ -41,26 +18,92 @@ function Checkout() {
         contactNo: ""
     });
 
+    const [user, setUser] = useState(null);
+    const [product, setProduct] = useState(null);
+    const [checkingLogin, setCheckingLogin] = useState(true);
+
     // ==============================
-    // CHECK CHECKOUT DATA
+    // CHECK LOGIN + PRODUCT
     // ==============================
 
-    if (!product || !userId) {
+    useEffect(() => {
+        const storedUser = localStorage.getItem("user");
+        const storedProduct = localStorage.getItem("buyNowProduct");
 
+        // USER NOT LOGGED IN
+        if (!storedUser) {
+            alert("Please login first!");
+            navigate("/login");
+            return;
+        }
+
+        // CHECK USER DATA
+        try {
+            const loggedUser = JSON.parse(storedUser);
+
+            if (!loggedUser || !loggedUser.userId) {
+                localStorage.removeItem("user");
+
+                alert("Please login again!");
+                navigate("/login");
+                return;
+            }
+
+            setUser(loggedUser);
+
+        } catch (error) {
+            console.error("User data error:", error);
+
+            localStorage.removeItem("user");
+
+            alert("Please login again!");
+            navigate("/login");
+            return;
+        }
+
+        // ==============================
+        // CHECK PRODUCT
+        // ==============================
+
+        if (!storedProduct) {
+            alert("No product selected!");
+            navigate("/");
+            return;
+        }
+
+        try {
+            const selectedProduct = JSON.parse(storedProduct);
+
+            if (!selectedProduct?.productId) {
+                alert("Invalid product!");
+                navigate("/");
+                return;
+            }
+
+            setProduct(selectedProduct);
+
+        } catch (error) {
+            console.error("Product data error:", error);
+
+            localStorage.removeItem("buyNowProduct");
+
+            alert("Invalid product!");
+            navigate("/");
+            return;
+        }
+
+        setCheckingLogin(false);
+
+    }, [navigate]);
+
+    // ==============================
+    // LOADING
+    // ==============================
+
+    if (checkingLogin || !user || !product) {
         return (
             <div className="container mt-5 text-center">
-
-                <h4>
-                    Invalid checkout request
-                </h4>
-
-                <button
-                    className="btn btn-primary"
-                    onClick={() => navigate("/")}
-                >
-                    Go Home
-                </button>
-
+                <h4>Checking login...</h4>
             </div>
         );
     }
@@ -75,15 +118,13 @@ function Checkout() {
 
     const deliveryCharges = 100;
 
-    const grandTotal =
-        totalAmount + deliveryCharges;
+    const grandTotal = totalAmount + deliveryCharges;
 
     // ==============================
     // ADDRESS CHANGE
     // ==============================
 
     const handleAddressChange = (e) => {
-
         const { name, value } = e.target;
 
         setAddress({
@@ -97,32 +138,78 @@ function Checkout() {
     // ==============================
 
     const handlePlaceOrder = async (e) => {
-
         e.preventDefault();
 
-        // ==============================
-        // QUANTITY VALIDATION
-        // ==============================
+        console.log("========== PLACE ORDER ==========");
 
-        if (quantity <= 0) {
+        // ==========================================
+        // 1. CHECK LOGIN AGAIN
+        // ==========================================
 
+        const latestStoredUser = localStorage.getItem("user");
+
+        if (!latestStoredUser) {
+            alert("Please login first!");
+            navigate("/login");
+            return;
+        }
+
+        let latestUser;
+
+        try {
+            latestUser = JSON.parse(latestStoredUser);
+
+        } catch (error) {
+            console.error("Invalid user data:", error);
+
+            localStorage.removeItem("user");
+
+            alert("Please login again!");
+            navigate("/login");
+            return;
+        }
+
+        // ==========================================
+        // 2. CHECK USER ID
+        // ==========================================
+
+        if (!latestUser?.userId) {
+            localStorage.removeItem("user");
+
+            alert("Please login again!");
+            navigate("/login");
+            return;
+        }
+
+        // ==========================================
+        // 3. CHECK PRODUCT
+        // ==========================================
+
+        if (!product?.productId) {
+            alert("Product information is missing!");
+            navigate("/");
+            return;
+        }
+
+        // ==========================================
+        // 4. QUANTITY VALIDATION
+        // ==========================================
+
+        if (!quantity || quantity <= 0) {
             alert("Quantity must be greater than 0");
-
             return;
         }
 
         if (quantity > product.quantityAvailable) {
-
             alert(
                 `Only ${product.quantityAvailable} quantity available`
             );
-
             return;
         }
 
-        // ==============================
-        // ADDRESS VALIDATION
-        // ==============================
+        // ==========================================
+        // 5. ADDRESS VALIDATION
+        // ==========================================
 
         if (
             !address.pincode ||
@@ -130,71 +217,43 @@ function Checkout() {
             !address.area ||
             !address.contactNo
         ) {
-
-            alert(
-                "Please enter complete delivery address"
-            );
-
+            alert("Please enter complete delivery address");
             return;
         }
 
+        // ==========================================
+        // 6. CREATE ORDER OBJECT
+        // ==========================================
+
+        const order = {
+            quantity: quantity,
+
+            requestAmount: totalAmount,
+
+            address: {
+                pincode: Number(address.pincode),
+                city: address.city,
+                area: address.area,
+                contactNo: Number(address.contactNo)
+            }
+        };
+
+const url =
+    "http" + "://localhost:9294/user/place_Order/" +
+    latestUser.userId +
+    "/" +
+    product.productId;
+
+console.log("Order URL:", url);
+console.log("Order Body:", order);
+
+const response = await axios.patch(url, order);
+
+        // ==========================================
+        // 8. CALL BACKEND
+        // ==========================================
+
         try {
-
-            // ==============================
-            // ORDER OBJECT
-            // ==============================
-
-            const order = {
-
-                quantity: quantity,
-
-                requestAmount: totalAmount,
-
-                address: {
-
-                    pincode: Number(address.pincode),
-
-                    city: address.city,
-
-                    area: address.area,
-
-                    contactNo: Number(address.contactNo)
-
-                }
-
-            };
-
-            console.log(
-                "User ID:",
-                userId
-            );
-
-            console.log(
-                "Product ID:",
-                product.productId
-            );
-
-            console.log(
-                "Order Request:",
-                order
-            );
-
-            // ==============================
-            // API URL
-            // ==============================
-
-            const url =
-                `http://localhost:9294/user/place_Order/${userId}/${product.productId}`;
-
-            console.log(
-                "API URL:",
-                url
-            );
-
-            // ==============================
-            // PLACE ORDER
-            // ==============================
-
             const response = await axios.patch(
                 url,
                 order
@@ -205,24 +264,19 @@ function Checkout() {
                 response.data
             );
 
-            // ==============================
+            // ==========================================
             // SUCCESS
-            // ==============================
+            // ==========================================
 
-            alert(
-                "Order placed successfully!"
-            );
+            alert("Order placed successfully!");
 
-            // Remove selected product
             localStorage.removeItem(
                 "buyNowProduct"
             );
 
-            // Go home
             navigate("/");
 
         } catch (error) {
-
             console.error(
                 "Order Error:",
                 error
@@ -243,9 +297,7 @@ function Checkout() {
                 alert(
                     typeof error.response.data === "string"
                         ? error.response.data
-                        : JSON.stringify(
-                            error.response.data
-                        )
+                        : JSON.stringify(error.response.data)
                 );
 
             } else {
@@ -262,7 +314,6 @@ function Checkout() {
     // ==============================
 
     return (
-
         <div className="container mt-4">
 
             <h2 className="text-center mb-4">
@@ -288,7 +339,6 @@ function Checkout() {
                                     height="200"
                                     alt={product.productName}
                                 />
-
                             )}
 
                         <h4 className="mt-3">
@@ -304,7 +354,9 @@ function Checkout() {
                         </p>
 
                         <p>
-                            <b>Available Stock:</b>{" "}
+                            <b>
+                                Available Stock:
+                            </b>{" "}
                             {product.quantityAvailable}
                         </p>
 
@@ -326,7 +378,7 @@ function Checkout() {
                             onSubmit={handlePlaceOrder}
                         >
 
-                            {/* ================= QUANTITY ================= */}
+                            {/* QUANTITY */}
 
                             <div className="mb-3">
 
@@ -344,14 +396,16 @@ function Checkout() {
                                     value={quantity}
                                     onChange={(e) =>
                                         setQuantity(
-                                            Number(e.target.value)
+                                            Number(
+                                                e.target.value
+                                            )
                                         )
                                     }
                                 />
 
                             </div>
 
-                            {/* ================= PINCODE ================= */}
+                            {/* PINCODE */}
 
                             <div className="mb-3">
 
@@ -363,7 +417,9 @@ function Checkout() {
                                     type="number"
                                     name="pincode"
                                     className="form-control"
-                                    value={address.pincode}
+                                    value={
+                                        address.pincode
+                                    }
                                     onChange={
                                         handleAddressChange
                                     }
@@ -372,7 +428,7 @@ function Checkout() {
 
                             </div>
 
-                            {/* ================= CITY ================= */}
+                            {/* CITY */}
 
                             <div className="mb-3">
 
@@ -384,7 +440,9 @@ function Checkout() {
                                     type="text"
                                     name="city"
                                     className="form-control"
-                                    value={address.city}
+                                    value={
+                                        address.city
+                                    }
                                     onChange={
                                         handleAddressChange
                                     }
@@ -393,7 +451,7 @@ function Checkout() {
 
                             </div>
 
-                            {/* ================= AREA ================= */}
+                            {/* AREA */}
 
                             <div className="mb-3">
 
@@ -405,7 +463,9 @@ function Checkout() {
                                     type="text"
                                     name="area"
                                     className="form-control"
-                                    value={address.area}
+                                    value={
+                                        address.area
+                                    }
                                     onChange={
                                         handleAddressChange
                                     }
@@ -414,7 +474,7 @@ function Checkout() {
 
                             </div>
 
-                            {/* ================= CONTACT ================= */}
+                            {/* CONTACT */}
 
                             <div className="mb-3">
 
@@ -426,7 +486,9 @@ function Checkout() {
                                     type="number"
                                     name="contactNo"
                                     className="form-control"
-                                    value={address.contactNo}
+                                    value={
+                                        address.contactNo
+                                    }
                                     onChange={
                                         handleAddressChange
                                     }
@@ -435,7 +497,7 @@ function Checkout() {
 
                             </div>
 
-                            {/* ================= SUMMARY ================= */}
+                            {/* SUMMARY */}
 
                             <hr />
 
@@ -445,30 +507,40 @@ function Checkout() {
 
                             <p>
                                 Product Price:
-                                <b> ₹{price}</b>
+                                <b>
+                                    {" "}₹{price}
+                                </b>
                             </p>
 
                             <p>
                                 Quantity:
-                                <b> {quantity}</b>
+                                <b>
+                                    {" "}{quantity}
+                                </b>
                             </p>
 
                             <p>
                                 Product Total:
-                                <b> ₹{totalAmount}</b>
+                                <b>
+                                    {" "}₹{totalAmount}
+                                </b>
                             </p>
 
                             <p>
                                 Delivery Charges:
-                                <b> ₹{deliveryCharges}</b>
+                                <b>
+                                    {" "}₹{deliveryCharges}
+                                </b>
                             </p>
 
                             <h4>
                                 Grand Total:
-                                <b> ₹{grandTotal}</b>
+                                <b>
+                                    {" "}₹{grandTotal}
+                                </b>
                             </h4>
 
-                            {/* ================= PLACE ORDER ================= */}
+                            {/* PLACE ORDER */}
 
                             <button
                                 type="submit"
